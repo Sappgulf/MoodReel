@@ -6,38 +6,45 @@ import { visualizer } from 'rollup-plugin-visualizer';
 
 const analyze = process.env.ANALYZE === '1';
 
-export default defineConfig(({ command, mode }) => {
-  // Read TMDB key from .env files for the dev proxy. Vite's `import.meta.env`
-  // only exposes these to the client bundle; for the Node-side proxy config
-  // we need to load them explicitly.
-  const env = loadEnv(mode, process.cwd(), '');
-  const tmdbApiKey = env.TMDB_API_KEY || env.VITE_TMDB_API_KEY || env.REACT_APP_TMDB_API_KEY || '';
-  const tmdbBase = env.VITE_TMDB_BASE_URL || 'https://api.themoviedb.org/3';
+// Development and preview exercise the same handler as the production route.
+import { handleTmdbRequest } from './api/tmdb.js';
+function tmdbMiddleware(readKey) {
+  const install = server => {
+    server.middlewares.use(async (req, res, next) => {
+      const requestUrl = new URL(req.url || '/', 'http://localhost');
+      if (requestUrl.pathname !== '/api/tmdb') return next();
+      const response = {
+        setHeader: (name, value) => res.setHeader(name, value),
+        status(code) {
+          res.statusCode = code;
+          return this;
+        },
+        json(body) {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(body));
+        },
+        end() {
+          res.end();
+        },
+      };
+      await handleTmdbRequest(
+        { method: req.method, query: Object.fromEntries(requestUrl.searchParams) },
+        response,
+        { readKey }
+      );
+    });
+  };
+  return { name: 'moodreel-tmdb-proxy', configureServer: install, configurePreviewServer: install };
+}
 
-  // A VITE_-prefixed variable is inlined verbatim into the client bundle, so a
-  // TMDB key set that way on a deployment ends up published to every visitor.
-  // A client key is also useless in production: the deployed CSP restricts
-  // connect-src to 'self', so requests go through the /api/tmdb proxy using
-  // the server-side TMDB_API_KEY instead.
-  //
-  // Vite collects client env from process.env at config time, so removing the
-  // entries here keeps them out of the bundle no matter how the deployment is
-  // configured. Local development is unaffected.
-  if (command === 'build' && mode === 'production') {
-    for (const leakedKey of ['VITE_TMDB_API_KEY', 'REACT_APP_TMDB_API_KEY']) {
-      if (process.env[leakedKey]) {
-        delete process.env[leakedKey];
-        console.warn(
-          `[moodreel] ${leakedKey} was set for a production build and has been ` +
-            'excluded from the client bundle. Use the server-side TMDB_API_KEY ' +
-            'for deployments.'
-        );
-      }
-    }
-  }
-
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'TMDB_');
+  const readKey = () => env.TMDB_API_KEY;
   return {
+    // Do not serialize arbitrary VITE_ variables into the browser environment.
+    envPrefix: ['VITE_VAPID_PUBLIC_KEY'],
     plugins: [
+      tmdbMiddleware(readKey),
       react(),
       VitePWA({
         registerType: 'prompt',
@@ -108,35 +115,6 @@ export default defineConfig(({ command, mode }) => {
     server: {
       port: 3000,
       open: true,
-      proxy: {
-        // Mirror the Vercel `moodreel/api/tmdb.js` proxy in dev so the app
-        // doesn't need CSP carve-outs for api.themoviedb.org. The proxy
-        // extracts the upstream path from the `path` query param, strips
-        // any client-supplied api_key, and forwards with the server-side
-        // key.
-        '/api/tmdb': {
-          target: tmdbBase,
-          changeOrigin: true,
-          secure: true,
-          rewrite: path => {
-            // /api/tmdb?path=/trending/all/day&api_key=...&foo=bar
-            //   -> /trending/all/day?api_key=<server-side>&foo=bar
-            const url = new URL(path, 'http://localhost');
-            const upstreamPath = url.searchParams.get('path') || '/';
-            url.searchParams.delete('api_key');
-            url.searchParams.delete('path');
-            if (tmdbApiKey) {
-              url.searchParams.set('api_key', tmdbApiKey);
-            }
-            return upstreamPath + (url.search || '');
-          },
-        },
-        // /api/og-vibe is a Vercel serverless function in production.
-        // In dev there's no equivalent, so we just let Vite 404 — the
-        // app still works, the OG image preview just isn't dynamic.
-        // The static /og_preview.png fallback is still served from
-        // public/ as before.
-      },
     },
     build: {
       outDir: 'build',

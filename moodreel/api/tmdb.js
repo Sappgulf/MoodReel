@@ -15,7 +15,7 @@ function setCorsHeaders(res) {
   res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60');
 }
 
-export default async function handler(req, res) {
+export async function handleTmdbRequest(req, res, { readKey = getApiKey } = {}) {
   setCorsHeaders(res);
 
   if (req.method === 'OPTIONS') {
@@ -29,12 +29,12 @@ export default async function handler(req, res) {
   }
 
   const { path } = req.query;
-  if (!path) {
-    res.status(400).json({ error: 'Missing path parameter' });
+  if (typeof path !== 'string' || !/^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/i.test(path)) {
+    res.status(400).json({ error: 'Invalid TMDB path parameter' });
     return;
   }
 
-  const apiKey = getApiKey();
+  const apiKey = readKey();
   if (!apiKey) {
     // Answer with a structured, identifiable response instead of throwing.
     // Throwing here crashed the function, so callers got Vercel's generic HTML
@@ -52,7 +52,9 @@ export default async function handler(req, res) {
   const tmdbUrl = new URL(`${TMDB_BASE_URL}${path}`);
 
   const params = { ...req.query };
-  delete params.path;
+  for (const key of Object.keys(params)) {
+    if (['path', 'api_key', 'access_token'].includes(key.toLowerCase())) delete params[key];
+  }
   params.api_key = apiKey;
 
   Object.entries(params).forEach(([key, value]) => {
@@ -80,4 +82,8 @@ export default async function handler(req, res) {
       status_message: 'TMDB proxy: upstream unavailable',
     });
   }
+}
+
+export default function handler(req, res) {
+  return handleTmdbRequest(req, res);
 }

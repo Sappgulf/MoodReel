@@ -12,22 +12,15 @@ npm run dev
 
 The Vite dev server runs at http://localhost:3000.
 
-## Environment
+## Server environment
 
-| Variable                  | Required | Description                                     |
-| ------------------------- | -------- | ----------------------------------------------- |
-| `VITE_TMDB_API_KEY`       | Yes      | TMDB API key for local and deployed web builds. |
-| `REACT_APP_TMDB_API_KEY`  | Legacy   | CRA-compatible alias kept for old environments. |
-| `VITE_TMDB_BASE_URL`      | No       | Override TMDB API base URL.                     |
-| `REACT_APP_TMDB_BASE_URL` | Legacy   | CRA-compatible base URL alias.                  |
-| `VITE_VAPID_PUBLIC_KEY`   | No       | Optional web push public VAPID key.             |
+Set `TMDB_API_KEY` in the ignored local `.env` for Vite dev/preview, or in the
+hosting provider’s server environment for production. The browser only calls
+the same-origin `/api/tmdb` route. Do not put a TMDb key in browser state or a
+publicly prefixed environment variable.
 
-For local-only testing without editing `.env`, open **Profile → Privacy & Local Data** and use the
-TMDB API key field:
-
-1. Add your TMDB key in the input.
-2. Click **Save local key**.
-3. Return to Discover; the app no longer requires env configuration at runtime for that browser.
+`VITE_VAPID_PUBLIC_KEY` is optional and public, for web push. The native iOS
+app continues to use its existing Keychain flow.
 
 ## Scripts
 

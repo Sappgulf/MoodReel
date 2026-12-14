@@ -42,11 +42,9 @@ npm run test:e2e
 ## Data Source (Verified)
 
 - Primary API: TMDB (The Movie Database)
-- Base URL: `https://api.themoviedb.org/3` (override with `VITE_TMDB_BASE_URL`)
-- API key resolution (in order): `VITE_TMDB_API_KEY` env → `window.__MOODREEL_TMDB_API_KEY__` bootstrap → user key in localStorage (Profile)
-- Legacy alias: `REACT_APP_TMDB_*` still supported in `apiClient.js` during migration
-- **Never hardcode TMDB keys in source.** Never commit `.env`.
-- **Client-side keys are public in production bundles** — use TMDB domain-restricted keys for deploys.
+- The browser calls same-origin `/api/tmdb`; the handler sends requests to the fixed TMDb base.
+- Configure server-only `TMDB_API_KEY` in the local ignored `.env` or hosting provider.
+- Never put TMDb credentials in a browser variable, bootstrap script, local storage, or repository.
 - iOS stores keys in Keychain via `APIKeyStore` in `MoodReel-iOS/MoodReel/Config/TMDBConfig.swift`.
 
 Endpoints used:

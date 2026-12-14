@@ -23,11 +23,8 @@ function readSnapshot() {
 function subscribe(onStoreChange) {
   if (!HAS_WINDOW) return () => {};
   window.addEventListener(API_KEY_CHANGED_EVENT, onStoreChange);
-  // `storage` fires when another tab saves or clears the key.
-  window.addEventListener('storage', onStoreChange);
   return () => {
     window.removeEventListener(API_KEY_CHANGED_EVENT, onStoreChange);
-    window.removeEventListener('storage', onStoreChange);
   };
 }
 

@@ -12,17 +12,10 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` and set:
-
-- `VITE_TMDB_API_KEY`
-- Optional: `VITE_TMDB_BASE_URL`
-- Legacy aliases still supported: `REACT_APP_TMDB_API_KEY`, `REACT_APP_TMDB_BASE_URL`
-
-Optional alternative (no `.env` edit): set a runtime key in the browser console and reload:
-
-```javascript
-localStorage.setItem('moodreel-tmdb-api-key', 'YOUR_TMDB_KEY');
-```
+Set server-only `TMDB_API_KEY` in the ignored `.env`. The Vite server and
+the production deployment provide the same-origin `/api/tmdb` route; the
+browser does not accept keys. Use deterministic Playwright fixtures instead
+of a real key when running automated checks.
 
 ## Run (Dev)
 
@@ -46,7 +39,7 @@ npx playwright install chromium webkit
 npm run test:e2e
 ```
 
-The `/tonight` E2E decision-flow test uses deterministic TMDB mocks from `e2e/fixtures/tmdb.js`; it does not require a real TMDB key. Other exploratory E2E flows still need `VITE_TMDB_API_KEY` or a browser-saved local key when they hit live TMDB.
+The `/tonight` E2E decision-flow test uses deterministic TMDB mocks from `e2e/fixtures/tmdb.js`; it does not require a real TMDB key. Any deliberately live smoke checks need the server-only `TMDB_API_KEY`.
 
 ## iOS Compile Check
 
@@ -60,8 +53,8 @@ xcodebuild -project ../MoodReel-iOS/MoodReel.xcodeproj \
 
 ## Manual Smoke Checklist
 
-- Fresh install / no API key: clear local storage, launch app, confirm branded API key-needed state links to Profile.
-- Valid API key: save a local key in Profile or set `VITE_TMDB_API_KEY`, then reload Discover.
+- Fresh install / no API key: clear local storage, launch app, confirm the deployment configuration message; Profile has a connection test, not key entry.
+- Valid API key: set server-only `TMDB_API_KEY`, restart the server, then reload Discover.
 - Route smoke: open `/`, `/tonight`, `/watchlist`, `/stats`, `/calendar`, `/profile`, `/achievements`, and `/404`.
 - Mood flow: enter mood -> recommendations grid appears.
 - Tonight Mode route: open `/tonight`, enter a vibe, choose time/context/services, click `Find Tonight's Picks`, and confirm Safe Bet / Best Match / Wild Card render with explanations.

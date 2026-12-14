@@ -5,156 +5,30 @@ import {
   isExpectedTmdbErrorForLogging,
   shouldSkipLog,
 } from './apiErrorUtils';
-import { StorageKeys as SK } from '../storage/storageKeys';
-import { resolvePublicEnv } from '../utils/publicEnv';
-import { safeGetRaw, safeSetRaw, safeRemove } from '../storage/safeStorage';
-
-const API_BASE_URL =
-  resolvePublicEnv(['VITE_TMDB_BASE_URL', 'REACT_APP_TMDB_BASE_URL']) ||
-  'https://api.themoviedb.org/3';
 const PROXY_URL = '/api/tmdb';
 const MAX_RETRIES = 3;
 const BASE_RETRY_DELAY_MS = 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
-const API_KEY_SOURCE_USER = 'user';
-const API_KEY_SOURCE_ENV = 'environment';
-const API_KEY_SOURCE_BOOTSTRAP = 'bootstrap';
-const API_KEY_SOURCE_PROXY = 'proxy';
-const API_KEY_SOURCE_MISSING = 'missing';
-
-let proxyAvailable = true;
-// Distinct from `proxyAvailable`: the endpoint exists and answers, but the
-// deployment has no server-side TMDB key. That is a setup problem worth
-// reporting honestly rather than a reason to change transport.
-let proxyConfigured = true;
 const PROXY_NOT_CONFIGURED = 'PROXY_NOT_CONFIGURED';
-
-function resolveClientApiKeyStatus() {
-  const envApiKey = resolveEnvApiKey();
-  if (envApiKey) {
-    return {
-      configured: true,
-      source: API_KEY_SOURCE_ENV,
-      value: envApiKey,
-      hasKey: true,
-    };
-  }
-
-  const bootstrapApiKey = resolveBootstrapApiKey();
-  if (bootstrapApiKey) {
-    return {
-      configured: true,
-      source: API_KEY_SOURCE_BOOTSTRAP,
-      value: bootstrapApiKey,
-      hasKey: true,
-    };
-  }
-
-  const storedApiKey = resolveStoredApiKey();
-  if (storedApiKey) {
-    return {
-      configured: true,
-      source: API_KEY_SOURCE_USER,
-      value: storedApiKey,
-      hasKey: true,
-    };
-  }
-
-  return {
-    configured: false,
-    source: API_KEY_SOURCE_MISSING,
-    value: null,
-    hasKey: false,
-  };
-}
-
-// In a production build the proxy is the only viable transport: the deployed
-// Content-Security-Policy restricts connect-src to 'self', so a direct call to
-// api.themoviedb.org is blocked by the browser no matter which key made it.
-//
-// This previously deferred to any client-side key, which meant a build-time
-// VITE_TMDB_API_KEY both baked a secret into the public bundle and pushed
-// every request onto the blocked direct path, leaving the deployed app unable
-// to load anything. Client keys remain the dev/local workflow, where the CSP
-// does not apply.
-function shouldUseProxy() {
-  if (!proxyAvailable) return false;
-  if (typeof window === 'undefined') return false;
-  if (import.meta.env.DEV) return false;
-  return true;
-}
-
-function resolveEnvApiKey() {
-  return resolvePublicEnv(['VITE_TMDB_API_KEY', 'REACT_APP_TMDB_API_KEY']);
-}
-
-function resolveBootstrapApiKey() {
-  if (typeof window === 'undefined') return null;
-  return window.__MOODREEL_TMDB_API_KEY__ || null;
-}
-
-function resolveStoredApiKey() {
-  return safeGetRaw(SK.TMDB_API_KEY_USER, null);
-}
+export const API_KEY_CHANGED_EVENT = 'moodreel:api-key-updated';
+// Only the proxy can report whether its secret is configured. Neither its
+// value nor visitor-supplied credentials belong in the web client.
+let proxyConfigured = true;
 
 export function getApiKeyStatus() {
-  // The proxy takes precedence when it is in use, otherwise the UI would claim
-  // a client key is serving requests that actually go through the server. A
-  // proxy that has told us it lacks a key is deliberately not counted as
-  // configured, so the app surfaces the problem instead of failing silently.
-  if (shouldUseProxy() && proxyConfigured) {
-    return {
-      configured: true,
-      source: API_KEY_SOURCE_PROXY,
-      value: null,
-      hasKey: true,
-    };
-  }
-
-  const clientStatus = resolveClientApiKeyStatus();
-  if (clientStatus.hasKey) return clientStatus;
-
   return {
-    configured: false,
-    source: API_KEY_SOURCE_MISSING,
+    configured: proxyConfigured,
+    source: proxyConfigured ? 'proxy' : 'missing',
     value: null,
-    hasKey: false,
-    // The deployment's proxy answered but has no server-side key. A visitor
-    // cannot fix that with their own key, so the UI says something different.
-    proxyUnconfigured: shouldUseProxy() && !proxyConfigured,
+    hasKey: proxyConfigured,
+    proxyUnconfigured: !proxyConfigured,
   };
 }
 
-export const API_KEY_CHANGED_EVENT = 'moodreel:api-key-updated';
-
-/**
- * Broadcast an API-key change so every `useApiKeyStatus` subscriber re-reads
- * the status from storage. Call after any mutation of the stored key.
- */
-export function notifyApiKeyChange() {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT));
-}
-
-export function saveUserApiKey(value) {
-  const trimmed = typeof value === 'string' ? value.trim() : '';
-  if (!trimmed) {
-    safeRemove(SK.TMDB_API_KEY_USER);
-    notifyApiKeyChange();
-    return false;
-  }
-  const saved = safeSetRaw(SK.TMDB_API_KEY_USER, trimmed);
-  notifyApiKeyChange();
-  return saved;
-}
-
-export function clearUserApiKey() {
-  safeRemove(SK.TMDB_API_KEY_USER);
-  notifyApiKeyChange();
-}
-
-function getApiKey() {
-  return resolveClientApiKeyStatus().value;
+function setProxyConfigured(configured) {
+  if (proxyConfigured === configured) return;
+  proxyConfigured = configured;
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT));
 }
 
 export async function testTmdbConnection() {
@@ -293,7 +167,11 @@ function buildProxyUrl(path, params) {
   const url = new URL(PROXY_URL, window.location.origin);
   url.searchParams.set('path', path);
   Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null) {
+    if (
+      !['path', 'api_key', 'access_token'].includes(key.toLowerCase()) &&
+      value !== undefined &&
+      value !== null
+    ) {
       url.searchParams.set(key, String(value));
     }
   });
@@ -304,22 +182,7 @@ export async function tmdbGet(
   path,
   { params = {}, signal, cache = false, ttlMs = DEFAULT_TTL_MS, retries = MAX_RETRIES } = {}
 ) {
-  const useProxy = shouldUseProxy();
-
-  if (!useProxy) {
-    const apiKey = getApiKey();
-    if (!apiKey) {
-      throw new TmdbApiError({
-        code: 'TMDB_API_KEY_MISSING',
-        message: 'TMDB API unavailable. Configure your API key.',
-        path,
-        status: 401,
-        retryable: false,
-      });
-    }
-  }
-
-  const finalParams = useProxy ? { ...params } : { ...params, api_key: getApiKey() };
+  const finalParams = params;
   const cacheKey = cache ? getCacheKey(path, finalParams) : null;
 
   if (cache && cacheKey) {
@@ -327,25 +190,17 @@ export async function tmdbGet(
     if (cached) return cached;
   }
 
-  const makeRequest = async () => {
-    if (useProxy) {
-      const url = buildProxyUrl(path, finalParams);
-      return axios.get(url, {
-        signal,
-        timeout: DEFAULT_REQUEST_TIMEOUT_MS,
-      });
-    }
-    return axios.get(`${API_BASE_URL}${path}`, {
-      params: finalParams,
+  const makeRequest = () =>
+    axios.get(buildProxyUrl(path, finalParams), {
       signal,
       timeout: DEFAULT_REQUEST_TIMEOUT_MS,
     });
-  };
 
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const response = await makeRequest();
+      setProxyConfigured(true);
 
       if (cache && cacheKey) {
         setCached(cacheKey, response.data);
@@ -360,14 +215,7 @@ export async function tmdbGet(
       const normalized = normalizeApiError(err, path);
       lastError = normalized;
 
-      if (useProxy && normalized.status === 404) {
-        proxyAvailable = false;
-      }
-
-      if (useProxy && normalized.proxyCode === PROXY_NOT_CONFIGURED) {
-        proxyConfigured = false;
-        notifyApiKeyChange();
-      }
+      if (normalized.proxyCode === PROXY_NOT_CONFIGURED) setProxyConfigured(false);
 
       if (import.meta.env.DEV && !shouldSkipLog(normalized)) {
         console.error(
@@ -404,9 +252,6 @@ const apiClient = {
   isExpectedTmdbErrorForLogging,
   shouldSkipLog,
   getApiKeyStatus,
-  notifyApiKeyChange,
-  saveUserApiKey,
-  clearUserApiKey,
   testTmdbConnection,
 };
 

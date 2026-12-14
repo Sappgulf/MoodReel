@@ -1,16 +1,12 @@
 import axios from 'axios';
 
 function toUserMessage(err) {
-  if (err?.code === 'TMDB_API_KEY_MISSING') {
-    return 'TMDB API unavailable. Configure VITE_TMDB_API_KEY (or REACT_APP_TMDB_API_KEY) in your environment.';
-  }
-
   if (err?.code === 'TMDB_NETWORK_ERROR') {
     return 'Network error. Please check your connection.';
   }
 
   if (err?.status === 401) {
-    return 'TMDB API unavailable. Check that your API key is valid.';
+    return 'TMDB API unavailable. The site operator should check the server connection.';
   }
 
   if (err?.status === 404) {
@@ -41,7 +37,7 @@ export function getUserFacingMessage(err) {
 
 export function isExpectedTmdbErrorForLogging(err) {
   const code = err?.code;
-  if (code === 'TMDB_API_KEY_MISSING' || code === 'TMDB_NETWORK_ERROR') {
+  if (code === 'TMDB_NETWORK_ERROR') {
     return true;
   }
 

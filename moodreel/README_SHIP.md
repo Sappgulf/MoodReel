@@ -11,23 +11,15 @@ cp .env.example .env  # Add your TMDB API key
 npm start
 ```
 
-## Environment Variables
+## Server environment
 
-| Variable                 | Required  | Description                                                       |
-| ------------------------ | --------- | ----------------------------------------------------------------- |
-| `VITE_TMDB_API_KEY`      | ✅        | [Get one here](https://www.themoviedb.org/settings/api)           |
-| `REACT_APP_TMDB_API_KEY` | ✅ Legacy | [Get one here](https://www.themoviedb.org/settings/api)           |
-| `VITE_VAPID_PUBLIC_KEY`  | Optional  | Web Push: public VAPID key (legacy: `REACT_APP_VAPID_PUBLIC_KEY`) |
+Set `TMDB_API_KEY` in the ignored local `.env` for Vite dev/preview, or in the
+hosting provider’s server environment for production. The browser only calls
+the same-origin `/api/tmdb` route. Do not put a TMDb key in browser state or a
+publicly prefixed environment variable.
 
-### Local Runtime Key (Optional)
-
-If you want to avoid editing `.env`, set a local-only key in **Profile → Privacy & Local Data**:
-
-1. Open **Profile → Privacy & Local Data**.
-2. Paste your TMDB key into **TMDB API Key**.
-3. Click **Save local key**.
-
-Reload the app if needed.
+`VITE_VAPID_PUBLIC_KEY` is optional and public, for web push. The native iOS
+app continues to use its existing Keychain flow.
 
 ## Scripts
 

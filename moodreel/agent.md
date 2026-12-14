@@ -17,15 +17,9 @@ Maintain and improve MoodReel: a cinematic decision engine for mood-based movie/
 
 ## API Key Rules
 
-TMDB keys are resolved in `src/services/apiClient.js` from (in order):
-
-1. `VITE_TMDB_API_KEY` (or legacy `REACT_APP_TMDB_API_KEY`)
-2. `window.__MOODREEL_TMDB_API_KEY__` bootstrap hook
-3. User key saved in localStorage via Profile
-
-`apiClient.js` may be modified when fixing bugs or improving key resolution, caching, or retries — but never to embed a hardcoded key. iOS uses Keychain via `APIKeyStore`; do not bypass it.
-
-Production deployers must use TMDB domain-restricted keys; Vite `VITE_*` variables are public in the client bundle.
+The web browser calls only the same-origin `/api/tmdb` handler, which reads
+server-only `TMDB_API_KEY`. Never embed a key or accept a browser-side key.
+The iOS Keychain flow in `APIKeyStore` is unchanged.
 
 ## Output Discipline (Token Efficient)
 

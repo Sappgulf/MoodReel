@@ -9,12 +9,7 @@ import { useProviderSettings } from '../hooks/useProviderSettings';
 import { useTasteProfile } from '../hooks/useTasteProfile';
 import { useToasts } from '../context/ToastContext';
 import { useApiKeyStatus } from '../hooks/useApiKeyStatus';
-import {
-  clearUserApiKey,
-  getApiKeyStatus,
-  saveUserApiKey,
-  testTmdbConnection,
-} from '../services/apiClient';
+import { testTmdbConnection } from '../services/apiClient';
 import { calculatePersona } from '../utils/personaUtils';
 import { copyToClipboard } from '../utils/clipboard';
 import { GENRE_MAP } from '../utils/mediaUtils';
@@ -58,11 +53,11 @@ const DEFAULT_TASTE_SETTINGS = {
 const DECADE_OPTIONS = [1970, 1980, 1990, 2000, 2010, 2020];
 
 function getApiTestFailureCopy(error) {
-  if (error?.code === 'TMDB_API_KEY_MISSING') {
-    return 'No TMDB key is available in this browser or deployment.';
+  if (error?.proxyCode === 'PROXY_NOT_CONFIGURED') {
+    return 'The server needs its TMDB key configured.';
   }
   if (error?.status === 401 || error?.code === 'TMDB_HTTP_401') {
-    return 'TMDB rejected this key. Check for a copied space or expired key.';
+    return 'TMDB rejected this key. The site operator should check the server configuration.';
   }
   if (error?.status === 429 || error?.code === 'TMDB_HTTP_429') {
     return 'TMDB rate limited the test. Wait a moment and try again.';
@@ -70,7 +65,7 @@ function getApiTestFailureCopy(error) {
   if (error?.code === 'TMDB_NETWORK_ERROR') {
     return 'MoodReel could not reach TMDB from this browser.';
   }
-  return error?.message || 'Check the key and try again.';
+  return error?.message || 'Please try again.';
 }
 
 function Profile() {
@@ -91,10 +86,6 @@ function Profile() {
   );
   const importInputRef = useRef(null);
   const apiKeyStatus = useApiKeyStatus();
-  const [apiKeyInput, setApiKeyInput] = useState(() => {
-    const status = getApiKeyStatus();
-    return status.source === 'user' ? status.value || '' : '';
-  });
   const [apiKeyTestStatus, setApiKeyTestStatus] = useState('idle');
   const [apiKeyTestMessage, setApiKeyTestMessage] = useState('');
 
@@ -233,90 +224,9 @@ function Profile() {
     window.setTimeout(() => window.location.reload(), 600);
   };
 
-  const apiKeySourceLabel = useMemo(() => {
-    if (!apiKeyStatus.configured) return 'Not set';
-    if (apiKeyStatus.source === 'environment') return 'Environment variable';
-    if (apiKeyStatus.source === 'bootstrap') return 'Bootstrap config';
-    return 'Stored locally';
-  }, [apiKeyStatus]);
-
-  const isApiKeyEditable = apiKeyStatus.source === 'user' || !apiKeyStatus.configured;
-  const canSaveApiKey =
-    isApiKeyEditable && (apiKeyInput.trim().length > 0 || apiKeyStatus.source === 'user');
-
-  const apiKeyStatusMessage = useMemo(() => {
-    if (apiKeyStatus.configured) {
-      return `TMDB API key source: ${apiKeySourceLabel}.`;
-    }
-    return 'TMDB API key is not configured yet.';
-  }, [apiKeyStatus, apiKeySourceLabel]);
-
-  const handleSaveApiKey = () => {
-    const previouslyUserStored = apiKeyStatus.source === 'user';
-    const hadInput = apiKeyInput.trim().length > 0;
-    const saved = saveUserApiKey(apiKeyInput);
-    const status = getApiKeyStatus();
-    setApiKeyInput(status.source === 'user' ? status.value || '' : '');
-    setApiKeyTestStatus('idle');
-    setApiKeyTestMessage('');
-
-    if (!saved && apiKeyInput.trim()) {
-      pushToast({
-        icon: '⚠️',
-        title: 'Key save blocked',
-        message:
-          'Browser storage blocked this save. Use console-only override only when storage is unavailable.',
-        variant: 'error',
-        duration: 4500,
-      });
-      return;
-    }
-
-    if (!hadInput && previouslyUserStored && !status.configured) {
-      pushToast({
-        icon: '🧹',
-        title: 'API key cleared',
-        message: 'Your local TMDB key preference was removed.',
-        variant: 'info',
-        duration: 3200,
-      });
-      return;
-    }
-
-    if (!hadInput && !previouslyUserStored) {
-      pushToast({
-        icon: '⚠️',
-        title: 'No key entered',
-        message: 'Enter a TMDB key to store it locally.',
-        variant: 'error',
-        duration: 2800,
-      });
-      return;
-    }
-
-    pushToast({
-      icon: '🔐',
-      title: 'API key updated',
-      message: saved
-        ? 'TMDB key saved in local browser storage.'
-        : 'Use the input to update your local TMDB key.',
-      variant: saved ? 'info' : 'error',
-      duration: 3200,
-    });
-  };
-
-  const handleClearApiKey = () => {
-    clearUserApiKey();
-    setApiKeyInput('');
-    setApiKeyTestStatus('idle');
-    setApiKeyTestMessage('');
-    pushToast({
-      icon: '🧹',
-      title: 'API key removed',
-      message: 'Your local TMDB key preference was cleared.',
-      duration: 3000,
-    });
-  };
+  const apiKeyStatusMessage = apiKeyStatus.proxyUnconfigured
+    ? 'This deployment needs its TMDB connection configured on the server.'
+    : 'MoodReel connects through its server. No browser key is needed.';
 
   const handleTestApiKey = async () => {
     setApiKeyTestStatus('testing');
@@ -682,47 +592,17 @@ function Profile() {
           </div>
 
           <div className="privacy-card glass-card">
-            <h3>TMDB API Key</h3>
+            <h3>TMDB connection</h3>
             <p>{apiKeyStatusMessage}</p>
-            <label htmlFor="tmdb-api-key-input" className="sr-only">
-              TMDB API key
-            </label>
-            <input
-              id="tmdb-api-key-input"
-              type="password"
-              placeholder={apiKeyInput ? '' : 'Paste TMDB API key'}
-              value={apiKeyInput}
-              onChange={e => setApiKeyInput(e.target.value)}
-              disabled={!isApiKeyEditable}
-              autoComplete="off"
-              aria-label="TMDB API key"
-            />
             <div className="privacy-actions">
               <button
                 type="button"
                 className="secondary-button"
-                onClick={handleSaveApiKey}
-                disabled={!canSaveApiKey}
-              >
-                Save local key
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
                 onClick={handleTestApiKey}
-                disabled={!apiKeyStatus.configured || apiKeyTestStatus === 'testing'}
+                disabled={apiKeyTestStatus === 'testing'}
               >
                 {apiKeyTestStatus === 'testing' ? 'Testing...' : 'Test connection'}
               </button>
-              {apiKeyStatus.source === 'user' && (
-                <button
-                  type="button"
-                  className="text-button danger-text"
-                  onClick={handleClearApiKey}
-                >
-                  Remove local key
-                </button>
-              )}
             </div>
             {apiKeyTestStatus !== 'idle' && (
               <p className={`api-key-test-status ${apiKeyTestStatus}`}>
